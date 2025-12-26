@@ -1,11 +1,15 @@
 from flask import Flask, render_template, request, send_file
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.lib import colors
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.enums import TA_RIGHT
 import io
 import csv
 from flask import Response
+import datetime
 
 app = Flask(__name__)
 
@@ -15,14 +19,6 @@ def index():
 
 @app.route("/pdf", methods=["POST"])
 def pdf():
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle
-
-    import io
-
     # Register a font that supports Latvian letters
     pdfmetrics.registerFont(TTFont('DejaVu', 'fonts/DejaVuSans.ttf'))
 
@@ -39,7 +35,7 @@ def pdf():
     employerCosts = request.form.get("employerCosts", "0.00")
 
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4)
+    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=40, rightMargin=40, topMargin=40, bottomMargin=40)
 
     # Styles with Latvian font
     title_style = ParagraphStyle(
@@ -52,15 +48,19 @@ def pdf():
     lv_style = ParagraphStyle(
         'LV',
         fontName='DejaVu',
-        fontSize=12,
-        leading=16
+        fontSize=11,
+        leading=14
     )
 
-    # Build PDF content
-    story = []
-    story.append(Paragraph("Algu aprēķina PDF (2025)", title_style))
-    story.append(Spacer(1, 20))
+    value_style = ParagraphStyle(
+        'ValueRight',
+        fontName='DejaVu',
+        fontSize=11,
+        leading=14,
+        alignment=TA_RIGHT
+    )
 
+    # Build table data (two columns: label, value)
     rows = [
         ("Stundas likme", hourly),
         ("Nostrādātās stundas", hours),
@@ -74,21 +74,78 @@ def pdf():
         ("Darba devēja izmaksas kopā", employerCosts),
     ]
 
+    # Prepare table cells with Paragraphs so font is applied
+    table_data = []
     for title, value in rows:
-        # show hours with "H", others with "EUR"
+        # use "H" for hours row, otherwise "EUR"
         unit = "HH:MM" if title == "Nostrādātās stundas" else "EUR"
-        story.append(Paragraph(f"<b>{title}:</b> {value} {unit}", lv_style))
-        story.append(Spacer(1, 10))
+        label_cell = Paragraph(f"<b>{title}</b>", lv_style)
+        value_cell = Paragraph(f"{value} {unit}", value_style)
+        table_data.append([label_cell, value_cell])
+
+    # Table styling similar to Bootstrap (striped, bordered, special row colors)
+    table = Table(table_data, colWidths=[330, 150], hAlign='LEFT')
+
+    # base style: grid, padding
+    style = TableStyle([
+        ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor("#dee2e6")),  # light border
+        ('LEFTPADDING', (0,0), (-1,-1), 8),
+        ('RIGHTPADDING', (0,0), (-1,-1), 8),
+        ('TOPPADDING', (0,0), (-1,-1), 6),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 6),
+    ])
+
+    # Apply zebra striping (like table-striped)
+    for i in range(len(table_data)):
+        if i % 2 == 1:
+            style.add('BACKGROUND', (0,i), (-1,i), colors.HexColor("#f8f9fa"))
+
+    # Highlight specific rows to mimic bootstrap contextual classes
+    # Bruto alga -> primary
+    for idx, (title, _) in enumerate(rows):
+        if title == "Bruto alga":
+            style.add('BACKGROUND', (0, idx), (-1, idx), colors.HexColor("#cfe2ff"))
+        if title == "Neto alga":
+            style.add('BACKGROUND', (0, idx), (-1, idx), colors.HexColor("#d1e7dd"))
+        if title == "Darba devēja izmaksas kopā":
+            style.add('BACKGROUND', (0, idx), (-1, idx), colors.HexColor("#fff3cd"))
+
+    # Slightly bolder label column
+    style.add('FONTNAME', (0,0), (0,-1), 'DejaVu')
+    style.add('FONTNAME', (1,0), (1,-1), 'DejaVu')
+    style.add('FONTSIZE', (0,0), (-1,-1), 11)
+
+    table.setStyle(style)
+
+    # Build PDF
+    story = []
+    # dynamic month name in Latvian
+    now = datetime.datetime.now()
+    months_lv = ["janvāris", "februāris", "marts", "aprīlis", "maijs", "jūnijs",
+                 "jūlijs", "augusts", "septembris", "oktobris", "novembris", "decembris"]
+    month_name = months_lv[now.month - 1].capitalize()
+    story.append(Paragraph(f"Algu aprēķins — {month_name} {now.year}", title_style))
+    story.append(Spacer(1, 12))
+    story.append(table)
 
     doc.build(story)
     buffer.seek(0)
 
-    return send_file(
-        buffer,
-        mimetype="application/pdf",
-        as_attachment=True,
-        download_name="algu_aprekins.pdf"
-    )
+    # send_file with compatibility for older Flask versions
+    try:
+        return send_file(
+            buffer,
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name="algu_aprekins.pdf"
+        )
+    except TypeError:
+        return send_file(
+            buffer,
+            mimetype="application/pdf",
+            as_attachment=True,
+            attachment_filename="algu_aprekins.pdf"
+        )
 
 @app.route("/csv", methods=["POST"])
 def csv_export():
