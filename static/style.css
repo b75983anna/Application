@@ -1,0 +1,34 @@
+ body { 
+       font-family: Arial, sans-serif; 
+       margin: 40px; 
+       background-color: #f9f9f9;
+       color: #333;
+}
+table { 
+       width: 80%; 
+       border-collapse: 
+       collapse; margin-bottom: 20px; 
+}
+        
+td { 
+       padding: 10px; 
+       border-bottom: 1px solid #ccc; 
+}
+input { 
+       width: 140px; 
+       padding: 5px; 
+       text-align: right; 
+       border-radius: 5px;
+}
+.label { 
+       width: 450px; 
+       text-align: left;
+}
+.total { 
+       font-weight: bold; 
+       background-color: #eee; 
+}
+h2 { 
+       margin-bottom: 25px; 
+       color: #444;
+}
